@@ -21,7 +21,6 @@ import { useCategories } from './useCategories.js';
 function Catalog() {
   const { currentUser, logout } = useAuth();
 
-  // Миграция из localStorage больше не нужна — данные в Supabase.
   const { ideas: rawIdeas, addIdea, updateIdea, removeIdea,
     removeCategoryIdFromAllIdeas, status: ideasStatus } = useIdeas(currentUser);
   const { categories, addCategory, renameCategory, deleteCategory,
