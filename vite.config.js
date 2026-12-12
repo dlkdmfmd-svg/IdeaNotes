@@ -6,7 +6,10 @@ import tailwindcss from '@tailwindcss/vite';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
+const isGitHubActions = process.env.GITHUB_ACTIONS === 'true';
+
 export default defineConfig({
+  base: isGitHubActions ? '/IdeaNotes/' : '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
