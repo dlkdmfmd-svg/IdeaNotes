@@ -203,6 +203,8 @@ function UserCatalog() {
   return status === 'ready' ? <Catalog /> : <Loading failed={status === 'error'} />;
 }
 
+export { Catalog };
+
 export default function App() {
   return (
     <AuthProvider>
