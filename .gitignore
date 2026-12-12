@@ -1,0 +1,49 @@
+# Зависимости
+node_modules/
+
+# Результаты сборки
+dist/
+
+# Кеши
+.pnpm-cache/
+.pnpm-store/
+
+# Временные файлы Vite
+.vite/
+.vite-temp/
+
+# Служебные папки ИИ-агентов
+.gigacode/
+
+# Служебные файлы
+$null
+
+# Локальные переменные окружения
+.env
+.env.*
+!.env.example
+
+# Резервные копии
+backup-*/
+
+# Отчёты покрытия
+coverage/
+
+# Логи
+*.log
+
+# Временные файлы
+*.tmp
+*.temp
+*.bak
+
+# Системные файлы
+.DS_Store
+Thumbs.db
+*.user
+*.suo
+
+# Локальные служебные документы агента
+/AGENTS.md
+/NEXT-SESSION.md
+/local-tools/

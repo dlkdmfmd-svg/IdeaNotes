@@ -1,0 +1,84 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/*
+ * Токены дизайн-системы idea notes (DESIGN.md).
+ * Палитра: тёплая бумага, чернила, жёлтый primary, бирюза, фиолет, коралл.
+ * Радиусы: поля 12, кнопки 16, карточки и диалоги 24.
+ */
+
+:root {
+  --radius: 16px;
+
+  --background: #f7f2e6;
+  --foreground: #141414;
+
+  --card: #ffffff;
+  --card-foreground: #141414;
+  --popover: #ffffff;
+  --popover-foreground: #141414;
+
+  --primary: #f8e14c;
+  --primary-foreground: #141414;
+  --secondary: #3ec9be;
+  --secondary-foreground: #141414;
+
+  --muted: #f1ebdd;
+  --muted-foreground: #5f5a52;
+
+  --accent: #f1ebdd;
+  --accent-foreground: #141414;
+
+  --destructive: #f3555d;
+  --destructive-foreground: #141414;
+
+  --border: #141414;
+  --input: #141414;
+  --ring: #7c5ce0;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-ink: #141414;
+  --color-paper: #f7f2e6;
+  --color-card-sun: #fff3c4;
+  --color-card-lagoon: #d6f2eb;
+  --color-card-iris: #e6dffa;
+  --color-card-coral: #ffdfe0;
+  --color-card-peach: #ffe8d6;
+  --color-card-sky: #dceafb;
+
+  --font-display: "Archivo Black", "Arial Black", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 24px;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}

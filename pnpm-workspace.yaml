@@ -1,0 +1,4 @@
+minimumReleaseAgeExclude:
+  - vite@8.3.8
+nodeLinker: hoisted
+cacheDir: .pnpm-cache

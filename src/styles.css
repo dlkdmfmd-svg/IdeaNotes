@@ -1,0 +1,54 @@
+/*
+ * Только компоновка. Всё оформление — токены DESIGN.md и компоненты shadcn.
+ */
+
+.app {
+  position: relative;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 32px 32px 64px;
+}
+
+.content {
+  position: relative;
+  z-index: 1;
+}
+
+.idea-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  align-items: stretch;
+}
+
+.idea-grid-item {
+  display: flex;
+  min-height: 100%;
+}
+
+@media (max-width: 600px) {
+  .app {
+    padding: 24px 16px 48px;
+  }
+}
+
+/* 4 колонки — только когда экрана достаточно для комфортной ширины карточек */
+@media (min-width: 1300px) {
+  .idea-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* Скрыть скроллбар, но оставить прокрутку */
+.cat-scroll-container::-webkit-scrollbar,
+.overflow-x-auto::-webkit-scrollbar {
+  display: none;
+}
+.cat-scroll-container,
+.overflow-x-auto {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
