@@ -61,9 +61,10 @@ export default function CategoryManager({
   onClose,
   onAdd,
   onRename,
-  onColorChange,
   onDelete,
 }) {
+  const [busy, setBusy] = useState(false);
+  const [editingColor, setEditingColor] = useState('');
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState(COLOR_OPTIONS[0].value);
 
@@ -74,32 +75,47 @@ export default function CategoryManager({
   // Диалог подтверждения удаления
   const [deleteTarget, setDeleteTarget] = useState(null);
 
-  function handleAdd() {
+  async function handleAdd() {
     const trimmed = newName.trim();
     if (!trimmed) return;
     if (categories.length >= MAX_CATEGORIES) {
       toast('Достигнут лимит — можно создать не более 11 категорий');
       return;
     }
-    const success = onAdd({ name: trimmed, color: newColor });
-    if (success) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onAdd({ name: trimmed, color: newColor });
       setNewName('');
       toast('Категория добавлена');
+    } catch {
+      toast('Не удалось добавить категорию. Попробуйте ещё раз.');
+    } finally {
+      setBusy(false);
     }
   }
 
   function startEdit(cat) {
     setEditingId(cat.id);
     setEditingName(cat.name);
+    setEditingColor(cat.color);
   }
 
-  function saveEdit() {
+  async function saveEdit() {
     if (!editingId) return;
     const trimmed = editingName.trim();
     if (!trimmed) return;
-    onRename(editingId, trimmed);
-    setEditingId(null);
-    toast('Категория переименована');
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onRename(editingId, trimmed, editingColor);
+      setEditingId(null);
+      toast('Категория изменена');
+    } catch {
+      toast('Не удалось изменить категорию. Попробуйте ещё раз.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   function cancelEdit() {
@@ -111,19 +127,19 @@ export default function CategoryManager({
     setDeleteTarget(cat);
   }
 
-  function executeDelete() {
+  async function executeDelete() {
     if (!deleteTarget) return;
-    const usedIds = ideas
-      .filter((idea) => (idea.categoryIds ?? []).includes(deleteTarget.id))
-      .map((idea) => idea.id);
-
-    // Колбэк для удаления id из categoryIds всех идей
-    onDelete(deleteTarget.id, () => {
-      // Удаляем из categoryIds всех идей
-    });
-
-    setDeleteTarget(null);
-    toast('Категория удалена');
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onDelete(deleteTarget.id);
+      setDeleteTarget(null);
+      toast('Категория удалена');
+    } catch {
+      toast('Не удалось удалить категорию. Попробуйте ещё раз.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   const usedCategoryIds = new Set(
@@ -149,6 +165,7 @@ export default function CategoryManager({
               <Label htmlFor="new-category-name">Новая категория</Label>
               <Input
                 id="new-category-name"
+                disabled={busy}
                 value={newName}
                 placeholder="Название"
                 maxLength={40}
@@ -177,13 +194,13 @@ export default function CategoryManager({
                 ))}
               </div>
             </div>
-            <Button type="button" onClick={handleAdd} disabled={!newName.trim()}>
+            <Button type="button" onClick={handleAdd} disabled={busy || !newName.trim()}>
               +
             </Button>
           </div>
 
           {/* Список категорий */}
-          <ul className="flex flex-col gap-2">
+          <ul inert={busy} className="flex flex-col gap-2">
             {categories.map((cat) => {
               const isUsed = usedCategoryIds.has(cat.id);
               const isEditing = editingId === cat.id;
@@ -195,11 +212,12 @@ export default function CategoryManager({
                 >
                   <span
                     className="inline-block h-4 w-4 shrink-0 rounded-full border-2 border-ink"
-                    style={colorDot(cat.color)}
+                    style={colorDot(isEditing ? editingColor : cat.color)}
                   />
 
                   {isEditing ? (
-                    <div className="flex flex-1 items-center gap-2">
+                    <div className="flex min-w-0 flex-1 flex-col gap-2">
+                      <div className="flex items-center gap-2">
                       <Input
                         value={editingName}
                         maxLength={40}
@@ -228,6 +246,16 @@ export default function CategoryManager({
                       >
                         ✕
                       </Button>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {COLOR_OPTIONS.map(opt => (
+                          <button key={opt.value} type="button" aria-label={opt.label}
+                            aria-pressed={editingColor === opt.value}
+                            className="h-6 w-6 rounded-full border-2 border-ink aria-pressed:ring-2"
+                            style={colorDot(opt.value)}
+                            onClick={() => setEditingColor(opt.value)} />
+                        ))}
+                      </div>
                     </div>
                   ) : (
                     <span className="flex-1 text-[14px] font-medium">
@@ -292,7 +320,8 @@ export default function CategoryManager({
               <AlertDialogCancel>Отмена</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
-                onClick={() => {
+                onClick={(event) => {
+                  event.preventDefault();
                   executeDelete();
                 }}
               >

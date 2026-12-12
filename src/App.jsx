@@ -1,9 +1,10 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
-import { AuthProvider, useAuth, useMigration } from './auth-context';
+import { AuthProvider, useAuth } from './auth-context';
+import { supabase } from './lib/supabase.js';
 import Header from './components/Header.jsx';
 import IdeaList from './components/IdeaList.jsx';
 import IdeaModal from './components/IdeaModal.jsx';
@@ -20,34 +21,12 @@ import { useCategories } from './useCategories.js';
 function Catalog() {
   const { currentUser, logout } = useAuth();
 
-  // Запускает миграцию данных из общего пула в namespace пользователя
-  const { migrationReady, isMigrating, migrationError } = useMigration(currentUser.email);
-
-  // currentUser уже установлен — передаём напрямую. activeUser = null во время миграции
-  // приводил к записи в глобальный ключ ideas.v1 вместо ideas.v1:{email}.
-  // migrationReady блокирует запись в namespace до завершения миграции.
-
-  const {
-    ideas: rawIdeas,
-    addIdeas,
-    addIdea,
-    updateIdea,
-    removeIdea,
-    removeCategoryIdFromAllIdeas,
-    removeDemoIdeas,
-    adoptDemoIdeas,
-    storageWarning,
-    dismissStorageWarning,
-    loadingData,
-  } = useIdeas(currentUser, migrationReady);
-
-  const {
-    categories,
-    addCategory,
-    renameCategory,
-    updateCategoryColor,
-    deleteCategory,
-  } = useCategories(currentUser, migrationReady);
+  // Миграция из localStorage больше не нужна — данные в Supabase.
+  const { ideas: rawIdeas, addIdea, updateIdea, removeIdea,
+    removeCategoryIdFromAllIdeas, status: ideasStatus } = useIdeas(currentUser);
+  const { categories, addCategory, renameCategory, deleteCategory,
+    status: categoriesStatus } = useCategories(currentUser);
+  const statuses = [ideasStatus, categoriesStatus];
 
   const [dialog, setDialog] = useState(null);
   const [activeFilter, setActiveFilter] = useState(null);
@@ -55,107 +34,53 @@ function Catalog() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   // Блокировка повторной отправки формы на время сохранения
   const isSavingRef = useRef(false);
-  // Последняя успешная операция записи — для показа toast только один раз
-  // при пакетных сохранениях (двойное нажатие «Сохранить»)
-  const lastOpIdRef = useRef(null);
-
   function closeDialog() {
     setDialog(null);
   }
 
   // Фильтрация идей по выбранной категории
+  useEffect(() => {
+    if (activeFilter && !rawIdeas.some(idea => idea.categoryIds.includes(activeFilter))) {
+      setActiveFilter(null);
+    }
+  }, [activeFilter, rawIdeas]);
+
   const ideas = activeFilter
     ? rawIdeas.filter((idea) => (idea.categoryIds ?? []).includes(activeFilter))
     : rawIdeas;
 
-  /**
-   * Создать новую идею.
-   * Форма закрывается только после успешной записи в localStorage.
-   * Демо-идеи уже добавлены при регистрации, поэтому предложение «Оставить демо?» удалено.
-   */
-  async function handleCreate(values) {
+  async function save(action, success) {
     if (isSavingRef.current) return;
     isSavingRef.current = true;
     try {
-      const result = await addIdea({ ...values });
-      // Показываем toast только если это последняя операция в пакете
-      if (lastOpIdRef.current === null || lastOpIdRef.current < result.opId) {
-        lastOpIdRef.current = result.opId;
-        toast('Идея сохранена');
-        closeDialog();
-      }
-    } catch {
-      toast('Не удалось сохранить идею. Попробуйте ещё раз.');
+      await action();
+      toast(success);
+      closeDialog();
+    } catch (error) {
+      toast(error.message === 'partial'
+        ? 'Часть изменений могла сохраниться. Проверьте карточку и категории.'
+        : 'Не удалось выполнить операцию. Проверьте подключение и повторите.');
     } finally {
       isSavingRef.current = false;
     }
   }
 
-  async function handleUpdate(id, values) {
-    if (isSavingRef.current) return;
-    isSavingRef.current = true;
-    try {
-      const result = await updateIdea(id, values);
-      // Показываем toast только если это последняя операция в пакете
-      if (lastOpIdRef.current === null || lastOpIdRef.current < result.opId) {
-        lastOpIdRef.current = result.opId;
-        toast('Изменения сохранены');
-        closeDialog();
-      }
-    } catch {
-      toast('Не удалось сохранить изменения. Попробуйте ещё раз.');
-    } finally {
-      isSavingRef.current = false;
-    }
+  async function handleCategoryDelete(id) {
+    await deleteCategory(id);
+    removeCategoryIdFromAllIdeas(id);
+    setActiveFilter(filter => filter === id ? null : filter);
   }
 
-  function handleDelete(id) {
-    removeIdea(id);
-    toast('Идея удалена');
-    closeDialog();
-  }
-
-  function handleCategoryDelete(catId) {
-    removeCategoryIdFromAllIdeas(catId);
-    deleteCategory(catId);
-  }
-
-  const isStorageWarningVisible = storageWarning && storageWarning !== 'dismissed';
-  const storageWarningText =
-    storageWarning === 'unavailable'
-      ? 'Браузер не разрешает сохранение данных. Идеи останутся только до перезагрузки страницы.'
-      : 'Не удалось сохранить: хранилище браузера переполнено. Последние изменения могут пропасть после перезагрузки.';
+  if (statuses.includes('error')) return <Loading failed />;
+  if (statuses.includes('loading')) return <Loading />;
 
   return (
-    <>
-      {isMigrating || loadingData ? (
-        <div className="app flex min-h-[60vh] items-center justify-center">
-          <p className="text-[16px] text-muted-foreground">Загрузка каталога…</p>
-        </div>
-      ) : migrationError ? (
-        <div className="app flex min-h-[60vh] items-center justify-center">
-          <Alert className="max-w-md">
-            <AlertDescription>
-              Не удалось загрузить данные: {migrationError}. Попробуйте перезастраниить страницу.
-            </AlertDescription>
-          </Alert>
-        </div>
-      ) : (
-        <div className="app">
+    <div className="app">
       <Toaster position="bottom-center" />
       <Decorations />
-
-      {isStorageWarningVisible && (
-        <Alert className="relative z-10 mb-5 flex flex-wrap items-center justify-between gap-3 bg-primary text-primary-foreground">
-          <AlertDescription className="text-[14px] text-primary-foreground">
-            {storageWarningText}
-          </AlertDescription>
-          <Button type="button" variant="ghost" size="sm" onClick={dismissStorageWarning}>
-            Понятно
-          </Button>
-        </Alert>
+      {statuses.includes('stale') && (
+        <Alert><AlertDescription>Не удалось обновить каталог. Данные могут быть устаревшими.</AlertDescription></Alert>
       )}
-
       <Header
         count={ideas.length}
         onCreate={() => setDialog({ type: 'create' })}
@@ -182,7 +107,7 @@ function Catalog() {
         <IdeaModal
           mode="create"
           onClose={closeDialog}
-          onSave={handleCreate}
+          onSave={values => save(() => addIdea(values), 'Идея сохранена')}
           categories={categories}
         />
       )}
@@ -192,7 +117,7 @@ function Catalog() {
           mode="edit"
           idea={dialog.idea}
           onClose={closeDialog}
-          onSave={(values) => handleUpdate(dialog.idea.id, values)}
+          onSave={(values) => save(() => updateIdea(dialog.idea.id, values), 'Изменения сохранены')}
           onDelete={() => setDialog({ type: 'delete', idea: dialog.idea })}
           categories={categories}
         />
@@ -203,7 +128,7 @@ function Catalog() {
           title="Удалить идею?"
           message={`«${dialog.idea.title}» будет удалена без возможности восстановления.`}
           confirmLabel="Удалить"
-          onConfirm={() => handleDelete(dialog.idea.id)}
+          onConfirm={() => save(() => removeIdea(dialog.idea.id), 'Идея удалена')}
           onCancel={() => setDialog({ type: 'edit', idea: dialog.idea })}
         />
       )}
@@ -211,11 +136,11 @@ function Catalog() {
       {confirmLogout && (
         <ConfirmDialog
           title="Выйти из аккаунта?"
-          message="Данные сохранятся в браузере. Для входа потребуется email и пароль."
+          message="Данные останутся в вашем аккаунте. Для входа потребуется email и пароль."
           confirmLabel="Выйти"
           cancelLabel="Отмена"
           onConfirm={() => {
-            logout();
+            logout().catch(() => toast('Не удалось выйти из аккаунта'));
             setConfirmLogout(false);
           }}
           onCancel={() => setConfirmLogout(false)}
@@ -242,31 +167,43 @@ function Catalog() {
         ideas={rawIdeas}
         open={showCategoryManager}
         onClose={() => setShowCategoryManager(false)}
-        onAdd={(params) => {
-          addCategory(params);
-          toast('Категория добавлена');
-        }}
-        onRename={(id, name) => {
-          renameCategory(id, name);
-        }}
-        onColorChange={(id, color) => {
-          updateCategoryColor(id, color);
-        }}
-        onDelete={(id) => {
-          handleCategoryDelete(id);
-        }}
+        onAdd={addCategory}
+        onRename={renameCategory}
+        onDelete={handleCategoryDelete}
       />
-        </div>
-      )}
-    </>
+    </div>
   );
 }
 
-/**
- * Главный компонент приложения.
- * Проверяет авторизацию: если нет currentUser — показывает AuthScreen.
- * Если есть — оборачивает в AuthProvider и рендерит каталог.
- */
+function Loading({ failed = false }) {
+  return (
+    <div className="app flex min-h-[60vh] items-center justify-center">
+      {failed ? (
+        <Alert className="max-w-md">
+          <AlertDescription>Не удалось загрузить каталог. Проверьте подключение и обновите страницу.</AlertDescription>
+          <Button type="button" onClick={() => window.location.reload()}>Повторить</Button>
+        </Alert>
+      ) : <p className="text-[16px] text-muted-foreground">Загрузка каталога…</p>}
+    </div>
+  );
+}
+
+// SQL-функция создаёт демо-данные только при первой инициализации UUID.
+function UserCatalog() {
+  const [status, setStatus] = useState('loading');
+  useEffect(() => {
+    let active = true;
+    async function prepare() {
+      const { error } = await supabase.rpc('seed_user_data');
+      if (error) throw error;
+      if (active) setStatus('ready');
+    }
+    prepare().catch(() => { if (active) setStatus('error'); });
+    return () => { active = false; };
+  }, []);
+  return status === 'ready' ? <Catalog /> : <Loading failed={status === 'error'} />;
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -279,11 +216,12 @@ export default function App() {
  * Внутри AuthProvider: решает, что рендерить — AuthScreen или каталог.
  */
 function AppContent() {
-  const { currentUser } = useAuth();
+  const { currentUser, loading } = useAuth();
+  if (loading) return <Loading />;
 
   if (!currentUser) {
     return <AuthScreen />;
   }
 
-  return <Catalog />;
+  return <UserCatalog key={currentUser.user.id} />;
 }

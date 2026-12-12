@@ -1,127 +1,41 @@
-import { useEffect, useState, useCallback } from 'react';
-import {
-  CATEGORIES_STORAGE_KEY,
-  loadCategories,
-  readCategories,
-  writeCategories,
-  readCategoriesFor,
-  writeCategoriesFor,
-} from './storage.js';
-import { createUserCategory } from './data/defaultCategories.js';
+import { supabase } from './lib/supabase.js';
+import { checked, useCloudRows } from './useCloudRows.js';
 
 export const MAX_CATEGORIES = 11;
 
-/**
- * Хук управления категориями.
- * @param {string | null} currentUser — { email: string } из контекста авторизации, или null
- * @param {boolean} [migrationReady=false] — true, когда миграция завершена
- * @returns {object}
- */
-export function useCategories(currentUser = null, migrationReady = false) {
-  // Состояние загрузки данных — блокирует запись до полной загрузки namespace.
-  const [loadingData, setLoadingData] = useState(currentUser != null);
+function normalizeCategory(row) {
+  return { ...row, isDefault: !!row.is_default };
+}
 
-  // Инициализация состояния
-  const initCategories = useCallback(() => {
-    // Пока данные не загружены — возвращаем пустой массив
-    if (loadingData) return [];
+async function readCategories(uid) {
+  const rows = await checked(supabase.from('categories').select('*').eq('user_id', uid)
+    .order('is_default', { ascending: false }).order('created_at').order('id'));
+  return rows.map(normalizeCategory);
+}
 
-    if (currentUser) {
-      const cats = readCategoriesFor(currentUser.email);
-      return Array.isArray(cats) ? cats : [];
-    }
-    // Неавторизованный режим или миграция не завершена
-    const stored = readCategories();
-    if (stored === undefined) return []; // хранилище недоступно
-    if (stored === null) return []; // ключа нет
-    return stored;
-  }, [currentUser, loadingData]);
+export function useCategories(currentUser) {
+  const uid = currentUser.user.id;
+  const { rows, status, change } = useCloudRows(uid, readCategories);
 
-  const [categories, setCategories] = useState(initCategories);
-
-  // Загрузка данных из namespace пользователя при завершении миграции
-  useEffect(() => {
-    if (!currentUser || !migrationReady) return;
-
-    const loadedCats = readCategoriesFor(currentUser.email);
-    const data = Array.isArray(loadedCats) ? loadedCats : [];
-    setCategories(data);
-    setLoadingData(false);
-  }, [currentUser, migrationReady]);
-
-  // Запись в storage при изменении категорий
-  useEffect(() => {
-    // Не записываем, пока миграция не завершена И данные не загружены
-    if (!migrationReady || loadingData) return;
-
-    if (currentUser) {
-      writeCategoriesFor(currentUser.email, categories);
-    } else {
-      writeCategories(categories);
-    }
-  }, [categories, currentUser, migrationReady, loadingData]);
-
-  // Синхронизация между вкладками
-  useEffect(() => {
-    function handleStorage(event) {
-      if (currentUser) {
-        if (event.key !== `${CATEGORIES_STORAGE_KEY}:${currentUser.email}`) return;
-      } else {
-        if (event.key !== CATEGORIES_STORAGE_KEY) return;
-      }
-      if (currentUser) {
-        const next = readCategoriesFor(currentUser.email);
-        if (Array.isArray(next)) setCategories(next);
-      } else {
-        const next = readCategories();
-        if (Array.isArray(next)) setCategories(next);
-      }
-    }
-
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
-  }, [currentUser]);
-
-  /** Добавить новую категорию. Возвращает true при успехе, false при достижении лимита. */
-  function addCategory({ name, color }) {
-    if (categories.length >= MAX_CATEGORIES) return false;
-    const category = createUserCategory({ name, color });
-    setCategories((prev) => [...prev, category]);
-    return true;
+  async function addCategory({ name, color }) {
+    if (rows.length >= MAX_CATEGORIES || !name.trim()) throw new Error('Invalid category');
+    const row = await checked(supabase.from('categories')
+      .insert({ user_id: uid, name: name.trim(), color, is_default: false })
+      .select('*').single());
+    change(prev => [...prev.filter(c => c.id !== row.id), normalizeCategory(row)]);
   }
 
-  /** Переименовать категорию. */
-  function renameCategory(id, name) {
-    setCategories((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, name: name.trim() } : c)),
-    );
+  async function renameCategory(id, name, color) {
+    const row = await checked(supabase.from('categories').update({ name: name.trim(), color })
+      .eq('id', id).eq('user_id', uid).select('*').single());
+    change(prev => prev.map(c => c.id === id ? normalizeCategory(row) : c));
   }
 
-  /** Изменить цвет категории. */
-  function updateCategoryColor(id, color) {
-    setCategories((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, color } : c)),
-    );
+  async function deleteCategory(id) {
+    await checked(supabase.from('categories').delete().eq('user_id', uid)
+      .eq('id', id).eq('is_default', false).select('id').single());
+    change(prev => prev.filter(c => c.id !== id));
   }
 
-  /**
-   * Удалить категорию.
-   * При удалении id выпадает из categoryIds всех идей — они становятся «без категории».
-   * @param {string} id
-   * @param {Function} [onRemoveFromIdeas] — колбэк для удаления id из categoryIds всех идей
-   */
-  function deleteCategory(id, onRemoveFromIdeas) {
-    setCategories((prev) => prev.filter((c) => c.id !== id));
-    if (onRemoveFromIdeas && typeof onRemoveFromIdeas === 'function') {
-      onRemoveFromIdeas(id);
-    }
-  }
-
-  return {
-    categories,
-    addCategory,
-    renameCategory,
-    updateCategoryColor,
-    deleteCategory,
-  };
+  return { categories: rows, status, addCategory, renameCategory, deleteCategory };
 }

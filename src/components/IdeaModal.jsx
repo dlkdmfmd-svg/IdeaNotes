@@ -89,6 +89,7 @@ export default function IdeaModal({
   const initialCategoryIds = idea?.categoryIds ?? [];
   const initialSource = idea?.source ?? '';
 
+  const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState(initialTitle);
   const [body, setBody] = useState(initialBody);
   const [categoryIds, setCategoryIds] = useState(initialCategoryIds);
@@ -103,18 +104,22 @@ export default function IdeaModal({
     trimmedTitle !== initialTitle.trim() ||
     body.trim() !== initialBody.trim() ||
     (source ?? '') !== (initialSource ?? '') ||
-    JSON.stringify(categoryIds.sort()) !== JSON.stringify(initialCategoryIds.sort());
+    JSON.stringify([...categoryIds].sort()) !== JSON.stringify([...initialCategoryIds].sort());
 
   function requestClose() {
+    if (saving) return;
     if (isDirty) setConfirmClose(true);
     else onClose();
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setTitleTouched(true);
-    if (!canSave) return;
-    onSave({ title: trimmedTitle, body: body.trim(), categoryIds, source: source.trim() });
+    if (!canSave || saving) return;
+    setSaving(true);
+    try {
+      await onSave({ title: trimmedTitle, body: body.trim(), categoryIds, source: source.trim() });
+    } finally { setSaving(false); }
   }
 
   return (
@@ -135,7 +140,7 @@ export default function IdeaModal({
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <form inert={saving} onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
               <Label htmlFor="idea-title">Название</Label>
               <Input

@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,16 +18,11 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
-  // Radix закрывает окно и после подтверждения, вызывая onOpenChange(false).
-  // Без этого флага «Отмена» срабатывала бы уже после «Удалить» и возвращала
-  // пользователя на экран только что удалённой идеи.
-  const confirmedRef = useRef(false);
-
   return (
     <AlertDialog
       open
       onOpenChange={(open) => {
-        if (!open && !confirmedRef.current) onCancel();
+        if (!open) onCancel();
       }}
     >
       <AlertDialogContent>
@@ -45,8 +39,8 @@ export default function ConfirmDialog({
           <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             variant={tone === 'danger' ? 'destructive' : 'default'}
-            onClick={() => {
-              confirmedRef.current = true;
+            onClick={(event) => {
+              event.preventDefault();
               onConfirm();
             }}
           >
