@@ -1,227 +1,99 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import {
-  AUTH_STORAGE_KEY,
-  USERS_STORAGE_KEY,
-  isMigrated,
-  setMigrated,
-  isDemoProcessed,
-  setDemoProcessed,
-  readIdeasFor,
-  writeIdeasFor,
-  readCategoriesFor,
-  writeCategoriesFor,
-  createGlobalDemoIdeas,
-} from './storage.js';
-import { DEFAULT_CATEGORIES } from './data/defaultCategories.js';
+import { supabase } from './lib/supabase.js';
 
 const AuthContext = createContext(null);
 
-/**
- * Читает текущую сессию из localStorage.
- * @returns {{ email: string } | null}
- */
-function loadSession() {
-  try {
-    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.email === 'string') {
-      return { email: parsed.email };
-    }
-  } catch {
-    // игнорируем
-  }
-  return null;
-}
-
-/**
- * Сохраняет сессию.
- * @param {{ email: string }} user
- */
-function saveSession(user) {
-  try {
-    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
-  } catch {
-    // игнорируем
-  }
-}
-
-/**
- * Удаляет сессию.
- */
-function clearSession() {
-  try {
-    localStorage.removeItem(AUTH_STORAGE_KEY);
-  } catch {
-    // игнорируем
-  }
-}
-
-/**
- * Читает список пользователей.
- * @returns {{ email: string; password: string }[]}
- */
-function readUsers() {
-  try {
-    const raw = localStorage.getItem(USERS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) return parsed;
-  } catch {
-    // игнорируем
-  }
-  return [];
-}
-
-/**
- * Сохраняет список пользователей.
- * @param {{ email: string; password: string }[]} users
- */
-function writeUsers(users) {
-  try {
-    localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Добавляет 4 демо-идеи в каталог нового пользователя.
- * Вызывается один раз при регистрации.
- * @param {string} email
- */
-function addDemoIdeasToUser(email) {
-  const demoIdeas = createGlobalDemoIdeas();
-  if (!Array.isArray(demoIdeas)) return;
-
-  const now = new Date().toISOString();
-  const withOwner = demoIdeas.map((demo) => ({
-    ...demo,
-    id: crypto.randomUUID(),
-    ownerId: email,
-    createdAt: now,
-    updatedAt: now,
-  }));
-
-  writeIdeasFor(email, withOwner);
-}
-
-/**
- * Добавляет недостающие стандартные категории в каталог пользователя.
- * Безопасное объединение: переименованные и пользовательские категории сохраняются.
- * Возвращает true, если были добавлены новые категории.
- * @param {string} email
- * @returns {boolean}
- */
-export function ensureDefaultCategories(email) {
-  const MAX = 11;
-  const existingCats = readCategoriesFor(email);
-  if (!Array.isArray(existingCats)) {
-    // Категории ещё не инициализированы — записываем все стандартные
-    writeCategoriesFor(email, DEFAULT_CATEGORIES);
-    return true;
-  }
-
-  // Собираем ID существующих стандартных категорий
-  const standardIds = new Set(DEFAULT_CATEGORIES.map((c) => c.id));
-  const existingStandardIds = new Set(
-    existingCats
-      .filter((c) => c && c.id && standardIds.has(c.id))
-      .map((c) => c.id)
-  );
-
-  // Находим недостающие стандартные категории
-  const newCats = DEFAULT_CATEGORIES.filter(
-    (cat) => cat.id && !existingStandardIds.has(cat.id)
-  );
-
-  if (newCats.length === 0) return false; // Все стандартные категории уже есть
-
-  // Проверяем лимит: добавляем только столько, сколько поместится
-  const availableSlots = MAX - existingCats.length;
-  if (availableSlots <= 0) return false; // Лимит достигнут — ничего не добавляем
-
-  const toAdd = newCats.slice(0, availableSlots);
-
-  // Объединяем: существующие (с переименованиями, пользовательские) + недостающие
-  const merged = [...existingCats, ...toAdd];
-  writeCategoriesFor(email, merged);
-  return true;
-}
-
 export function AuthProvider({ children }) {
-  const [currentUser, setCurrentUser] = useState(loadSession);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  // Асинхронное восстановление сессии при загрузке страницы
   useEffect(() => {
-    // При изменении сессии — очищаем ошибки
-    setError(null);
-  }, [currentUser]);
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) {
+        const u = session.user;
+        setCurrentUser({
+          user: u,
+          email: (u.email ?? '').trim().toLowerCase(),
+        });
+      }
+      setLoading(false);
+    }).catch(() => {
+      setLoading(false);
+    });
+  }, []);
 
   /**
-   * Регистрация нового пользователя.
+   * Регистрация нового пользователя через Supabase Auth.
+   * После успешной регистрации вызывает seed_user_data() для создания демо-данных.
    * @param {string} email
    * @param {string} password
    * @returns {{ ok: boolean; error?: string }}
    */
-  const register = useCallback((email, password) => {
+  const register = useCallback(async (email, password) => {
     const trimmedEmail = email.trim().toLowerCase();
     const trimmedPassword = password.trim();
 
-    // Валидация
     if (trimmedPassword.length < 6) {
       return { ok: false, error: 'Пароль должен быть не менее 6 символов' };
     }
 
-    const users = readUsers();
-    const exists = users.some((u) => u.email === trimmedEmail);
-    if (exists) {
-      return { ok: false, error: 'Аккаунт с таким email уже существует' };
+    const { data, error: authError } = await supabase.auth.signUp({
+      email: trimmedEmail,
+      password: trimmedPassword,
+    });
+
+    if (authError) {
+      return { ok: false, error: authError.message };
     }
 
-    // Создаём пользователя (plain text — mock)
-    writeUsers([...users, { email: trimmedEmail, password: trimmedPassword }]);
+    // Если пользователь создан — вызываем функцию базы данных для демо-данных
+    if (data?.user) {
+      // seed_user_data работает через RPC, требует аутентификации
+      // После signUp сессия уже установлена Supabase SDK
+      const { error: seedError } = await supabase.rpc('seed_user_data');
+      if (seedError) {
+        console.error('Ошибка создания демо-данных:', seedError);
+        // Не блокируем регистрацию — демо можно создать позже
+      }
 
-    // Добавляем 4 демо-идеи в личный каталог нового пользователя
-    addDemoIdeasToUser(trimmedEmail);
-
-    // Добавляем стандартные категории в личный каталог нового пользователя
-    ensureDefaultCategories(trimmedEmail);
-
-    // Авто-вход после регистрации
-    const user = { email: trimmedEmail };
-    saveSession(user);
-    setCurrentUser(user);
+      const user = data.user;
+      setCurrentUser({
+        user,
+        email: (user.email ?? trimmedEmail).trim().toLowerCase(),
+      });
+    }
 
     return { ok: true };
   }, []);
 
   /**
-   * Вход пользователя.
+   * Вход зарегистрированного пользователя через Supabase Auth.
    * @param {string} email
    * @param {string} password
    * @returns {{ ok: boolean; error?: string }}
    */
-  const login = useCallback((email, password) => {
+  const login = useCallback(async (email, password) => {
     const trimmedEmail = email.trim().toLowerCase();
     const trimmedPassword = password.trim();
 
-    const users = readUsers();
-    const found = users.find((u) => u.email === trimmedEmail);
+    const { data, error: authError } = await supabase.auth.signInWithPassword({
+      email: trimmedEmail,
+      password: trimmedPassword,
+    });
 
-    if (!found) {
-      return { ok: false, error: 'Неверный email или пароль' };
+    if (authError) {
+      return { ok: false, error: authError.message };
     }
 
-    if (found.password !== trimmedPassword) {
-      return { ok: false, error: 'Неверный email или пароль' };
+    if (data?.session?.user) {
+      const u = data.session.user;
+      setCurrentUser({
+        user: u,
+        email: (u.email ?? trimmedEmail).trim().toLowerCase(),
+      });
     }
-
-    // Вход выполнен
-    const user = { email: trimmedEmail };
-    saveSession(user);
-    setCurrentUser(user);
 
     return { ok: true };
   }, []);
@@ -229,68 +101,56 @@ export function AuthProvider({ children }) {
   /**
    * Выход из аккаунта.
    */
-  const logout = useCallback(() => {
-    clearSession();
+  const logout = useCallback(async () => {
+    await supabase.auth.signOut();
     setCurrentUser(null);
     setError(null);
   }, []);
 
+  /**
+   * Слушает изменения сессии (вход, выход, обновление токена).
+   * Не выполняет асинхронные запросы к БД — только обновляет состояние.
+   */
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        const u = session.user;
+        setCurrentUser({
+          user: u,
+          email: (u.email ?? '').trim().toLowerCase(),
+        });
+      } else {
+        setCurrentUser(null);
+      }
+      setError(null);
+      setLoading(false);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ currentUser, error, register, login, logout, setError }}>
+    <AuthContext.Provider value={{ currentUser, loading, error, register, login, logout, setError }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
 /**
- * Хук для использования авторизации.
- * @returns {ReturnType<typeof AuthContext.Provider>}
+ * Хук для миграции данных.
+ * Больше не нужен — данные не мигрируются из localStorage.
+ * Демо-данные создаются через seed_user_data() в базе данных.
+ * Сохранён для совместимости с App.jsx — всегда возвращает migrationReady: true.
+ * @returns {{ migrationReady: boolean, isMigrating: boolean, migrationError: null }}
  */
+export function useMigration() {
+  return { migrationReady: true, isMigrating: false, migrationError: null };
+}
+
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) {
     throw new Error('useAuth должен использоваться внутри AuthProvider');
   }
   return ctx;
-}
-
-/**
- * Хук для миграции данных при первом входе.
- * Выполняет перенос идей и категорий из общего пула в namespace пользователя.
- * @param {string} email
- */
-export function useMigration(email) {
-  const [isMigrating, setIsMigrating] = useState(false);
-  const [migrationReady, setMigrationReady] = useState(false);
-  const [migrationError, setMigrationError] = useState(null);
-
-  useEffect(() => {
-    if (!email || isMigrating || migrationReady) return;
-
-    setIsMigrating(true);
-
-    try {
-      // ─── Читаем данные пользователя ───
-      const existingIdeas = readIdeasFor(email);
-
-      // При каждом входе гарантируем наличие стандартных категорий.
-      // ensureDefaultCategories безопасен: добавляет только недостающие,
-      // сохраняет переименованные и пользовательские категории.
-      ensureDefaultCategories(email);
-
-      // При первом входе (флаг не установлен, идей нет) — создаём демо-набор
-      if (!isMigrated(email) && (!Array.isArray(existingIdeas) || existingIdeas.length === 0)) {
-        addDemoIdeasToUser(email);
-      }
-
-      setMigrated(email);
-      setMigrationReady(true);
-    } catch (err) {
-      setMigrationError(err.message);
-    } finally {
-      setIsMigrating(false);
-    }
-  }, [email, isMigrating, migrationReady]);
-
-  return { migrationReady, isMigrating, migrationError };
 }

@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
  * Два режима: «Вход» и «Регистрация» — переключение вкладкой.
  */
 export default function AuthScreen() {
-  const { login, register, setError } = useAuth();
+  const { login, register } = useAuth();
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -18,7 +18,7 @@ export default function AuthScreen() {
   const [error, setErrorLocal] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     setErrorLocal('');
     setIsSubmitting(true);
@@ -35,20 +35,24 @@ export default function AuthScreen() {
       }
     }
 
-    // Выполняем авторизацию
+    // Выполняем авторизацию (async — теперь через Supabase Auth)
     let result;
-    if (mode === 'login') {
-      result = login(trimmedEmail, trimmedPassword);
-    } else {
-      result = register(trimmedEmail, trimmedPassword);
-    }
+    try {
+      if (mode === 'login') {
+        result = await login(trimmedEmail, trimmedPassword);
+      } else {
+        result = await register(trimmedEmail, trimmedPassword);
+      }
 
-    if (!result.ok) {
-      setErrorLocal(result.error);
+      if (!result.ok) {
+        setErrorLocal(result.error);
+      }
+      // При ok — AuthProvider обновит currentUser, React перерисует
+    } catch (err) {
+      setErrorLocal(err.message || 'Произошла ошибка. Попробуйте ещё раз.');
+    } finally {
+      setIsSubmitting(false);
     }
-    // При ok — AuthProvider сам обновит currentUser, React перерисует
-
-    setIsSubmitting(false);
   }
 
   function handleSwitch() {
