@@ -12,6 +12,7 @@ import ConfirmDialog from './components/ConfirmDialog.jsx';
 import CategoryManager from './components/CategoryManager.jsx';
 import Decorations from './components/Decorations.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
+import ResetPasswordForm from './components/ResetPasswordForm.jsx';
 import { useIdeas } from './useIdeas.js';
 import { useCategories } from './useCategories.js';
 
@@ -214,13 +215,19 @@ export default function App() {
 }
 
 /**
- * Внутри AuthProvider: решает, что рендерить — AuthScreen или каталог.
+ * Внутри AuthProvider: решает, что рендерить — AuthScreen, ResetPasswordForm или каталог.
  */
 function AppContent() {
-  const { currentUser, loading } = useAuth();
+  const { currentUser, loading, recoverySession, showResetSuccess } = useAuth();
   if (loading) return <Loading />;
 
-  if (!currentUser) {
+  // При наличии recovery-сессии (PASSWORD_RECOVERY) показываем форму нового пароля
+  if (recoverySession) {
+    return <ResetPasswordForm />;
+  }
+
+  // После успешной смены пароля — показываем AuthScreen с сообщением
+  if (showResetSuccess || !currentUser) {
     return <AuthScreen />;
   }
 
